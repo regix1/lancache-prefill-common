@@ -3,42 +3,6 @@ namespace LancachePrefill.Common.Tests;
 public sealed class OwnedOperationCoordinatorTests
 {
     [Fact]
-    public async Task CancelAndWaitAsync_ImmediateCancellation_WaitsForCleanup()
-    {
-        await using var coordinator = new OwnedOperationCoordinator();
-        var started = NewCompletionSource();
-        var allowCleanup = NewCompletionSource();
-        var cleanedUp = NewCompletionSource();
-
-        await coordinator.StartAsync(async cancellationToken =>
-        {
-            started.TrySetResult();
-            try
-            {
-                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
-            }
-            finally
-            {
-                await allowCleanup.Task;
-                cleanedUp.TrySetResult();
-            }
-        });
-
-        var cancelTask = coordinator.CancelAndWaitAsync();
-        await started.Task;
-
-        await Task.Yield();
-        Assert.False(cancelTask.IsCompleted);
-
-        allowCleanup.TrySetResult();
-        var result = await cancelTask;
-
-        Assert.Equal(OwnedOperationStatus.Cancelled, result.Status);
-        Assert.True(cleanedUp.Task.IsCompletedSuccessfully);
-        Assert.False(coordinator.IsRunning);
-    }
-
-    [Fact]
     public async Task StartAsync_WhileOperationIsRunning_IsRejected()
     {
         await using var coordinator = new OwnedOperationCoordinator();
@@ -57,19 +21,6 @@ public sealed class OwnedOperationCoordinatorTests
 
         release.TrySetResult();
         Assert.Equal(OwnedOperationStatus.Completed, (await coordinator.WaitAsync()).Status);
-    }
-
-    [Fact]
-    public async Task CancelAndWaitAsync_WhenIdle_IsIdempotent()
-    {
-        await using var coordinator = new OwnedOperationCoordinator();
-
-        var first = await coordinator.CancelAndWaitAsync();
-        var second = await coordinator.CancelAndWaitAsync();
-
-        Assert.Equal(OwnedOperationStatus.Idle, first.Status);
-        Assert.Equal(OwnedOperationStatus.Idle, second.Status);
-        Assert.False(coordinator.IsRunning);
     }
 
     [Fact]
@@ -94,14 +45,14 @@ public sealed class OwnedOperationCoordinatorTests
             }
         });
         await firstStarted.Task;
-        var cancelFirst = coordinator.CancelAndWaitAsync();
+        var cancelFirst = coordinator.CancelAllAndWaitAsync();
         await firstCleanupEntered.Task;
         Assert.False(cancelFirst.IsCompleted);
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => coordinator.StartAsync(_ => Task.CompletedTask));
 
         releaseFirstCleanup.TrySetResult();
-        Assert.Equal(OwnedOperationStatus.Cancelled, (await cancelFirst).Status);
+        Assert.Equal(OwnedOperationStatus.Canceled, (await cancelFirst).Single().Status);
 
         var secondStarted = NewCompletionSource();
         var releaseSecond = NewCompletionSource();
@@ -126,15 +77,15 @@ public sealed class OwnedOperationCoordinatorTests
         await completed.StartAsync(_ => Task.CompletedTask);
         Assert.Equal(OwnedOperationStatus.Completed, (await completed.WaitAsync()).Status);
 
-        await using var cancelled = new OwnedOperationCoordinator();
+        await using var canceled = new OwnedOperationCoordinator();
         var cancellationStarted = NewCompletionSource();
-        await cancelled.StartAsync(async cancellationToken =>
+        await canceled.StartAsync(async cancellationToken =>
         {
             cancellationStarted.TrySetResult();
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
         });
         await cancellationStarted.Task;
-        Assert.Equal(OwnedOperationStatus.Cancelled, (await cancelled.CancelAndWaitAsync()).Status);
+        Assert.Equal(OwnedOperationStatus.Canceled, (await canceled.CancelAllAndWaitAsync()).Single().Status);
 
         await using var failed = new OwnedOperationCoordinator();
         await failed.StartAsync(_ => Task.FromException(new InvalidDataException("failure")));
@@ -172,8 +123,7 @@ public sealed class OwnedOperationCoordinatorTests
         Assert.Equal("run-limit", full.Error);
         await Assert.ThrowsAsync<InvalidOperationException>(() => owner.StartAsync(_ => Task.CompletedTask));
         release.SetResult();
-        for (var index = 0; index < limit; index++) { await owner.WaitAsync($"run{index}"); }
-        Assert.Empty(owner.GetActiveOperations());
+        await DaemonCommandDispatcherTests.WaitUntilAsync(() => owner.GetActiveOperations().Count == 0);
         Assert.Equal(limit, owner.GetRecentOperations().Count);
         Assert.True((await owner.StartAsync("run0", "same", Progress("run0"), _ => throw new InvalidOperationException())).Replayed);
     }
@@ -196,20 +146,20 @@ public sealed class OwnedOperationCoordinatorTests
             });
         }
         await Task.WhenAll(entered.Select(item => item.Task));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => owner.CancelAndWaitAsync());
         Assert.Throws<InvalidOperationException>(() => owner.Cancel("run0", "wrong"));
         Assert.Null(owner.Cancel("missing", "boot"));
-        Assert.Equal("cancelling", owner.Cancel("run0", "boot")!.State);
-        Assert.Equal("cancelling", owner.Cancel("run0", "boot")!.State);
-        Assert.False(owner.WaitAsync("run0").IsCompleted);
+        Assert.Equal("canceling", owner.Cancel("run0", "boot")!.State);
+        Assert.Equal("canceling", owner.Cancel("run0", "boot")!.State);
+        Assert.Contains(owner.GetActiveOperations(), run => run.OperationId == "run0");
         Assert.Equal(3, owner.GetActiveOperations().Count);
         cleanup.SetResult();
-        Assert.Equal(OwnedOperationStatus.Cancelled, (await owner.WaitAsync("run0")).Status);
-        Assert.Equal(2, owner.GetActiveOperations().Count);
+        await DaemonCommandDispatcherTests.WaitUntilAsync(() => owner.GetActiveOperations().Count == 2);
+        Assert.Equal("canceled", owner.GetOperation("run0")!.State);
         release.SetResult();
-        Assert.Equal(OwnedOperationStatus.Completed, (await owner.WaitAsync("run1")).Status);
-        Assert.Equal(OwnedOperationStatus.Completed, (await owner.WaitAsync("run2")).Status);
-        Assert.Equal("cancelled", owner.Cancel("run0", "boot")!.State);
+        await DaemonCommandDispatcherTests.WaitUntilAsync(() => owner.GetActiveOperations().Count == 0);
+        Assert.Equal("completed", owner.GetOperation("run1")!.State);
+        Assert.Equal("completed", owner.GetOperation("run2")!.State);
+        Assert.Equal("canceled", owner.Cancel("run0", "boot")!.State);
     }
 
     [Fact]
@@ -221,7 +171,7 @@ public sealed class OwnedOperationCoordinatorTests
         {
             var id = $"run{index}";
             await owner.StartAsync(id, "same", Progress(id), _ => Task.CompletedTask);
-            await owner.WaitAsync(id);
+            await owner.WaitAsync();
         }
         Assert.Equal(256, owner.GetRecentOperations().Count);
         Assert.Null(owner.GetOperation("run0"));
@@ -234,7 +184,7 @@ public sealed class OwnedOperationCoordinatorTests
         });
         var release = NewCompletionSource();
         await owner.StartAsync("many", "same", many, _ => release.Task);
-        var wait = owner.WaitAsync("many");
+        var wait = owner.WaitAsync();
         release.SetResult();
         await wait;
         Assert.Null(owner.GetOperation("many"));
@@ -266,7 +216,7 @@ public sealed class OwnedOperationCoordinatorTests
         => new(id, "boot", new RunOptions { AppIds = ["a"], MaxConcurrency = 1 });
 
     [Fact]
-    public async Task CancellationCallbacks_DoNotDelayAcknowledgementButRemainOwnedUntilDrained()
+    public async Task CancellationCallbacks_DoNotDelayAcknowledgmentButRemainOwnedUntilDrained()
     {
         await using var owner = new OwnedOperationCoordinator(1);
         using var releaseCallback = new ManualResetEventSlim();
@@ -285,12 +235,12 @@ public sealed class OwnedOperationCoordinatorTests
         await started.Task;
         try
         {
-            Assert.Equal("cancelling", owner.Cancel("run", "boot")!.State);
+            Assert.Equal("canceling", owner.Cancel("run", "boot")!.State);
             await callbackEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.False(owner.WaitAsync("run").IsCompleted);
+            Assert.False(owner.WaitAsync().IsCompleted);
             Assert.Single(owner.GetActiveOperations());
         }
         finally { releaseCallback.Set(); }
-        Assert.Equal(OwnedOperationStatus.Cancelled, (await owner.WaitAsync("run")).Status);
+        Assert.Equal(OwnedOperationStatus.Canceled, (await owner.WaitAsync()).Status);
     }
 }

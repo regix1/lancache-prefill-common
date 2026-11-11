@@ -7,7 +7,7 @@ public enum OwnedOperationStatus
     Idle,
     Running,
     Completed,
-    Cancelled,
+    Canceled,
     Failed
 }
 

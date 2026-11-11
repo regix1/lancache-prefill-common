@@ -3,7 +3,7 @@ namespace LancachePrefill.Common.Tests;
 public sealed class RunProgressTests
 {
     [Theory]
-    [InlineData("cancelled")]
+    [InlineData("canceled")]
     [InlineData("failed")]
     [InlineData("completed")]
     public async Task TerminalBeforeCommit_DoesNotInvokeCommitOrRetainSuccess(string state)
@@ -29,7 +29,7 @@ public sealed class RunProgressTests
     }
 
     [Theory]
-    [InlineData("cancelled")]
+    [InlineData("canceled")]
     [InlineData("failed")]
     [InlineData("completed")]
     public async Task CommitBeforeTerminal_RetainsOneSuccessBeforeTheRunSettles(string state)
@@ -100,7 +100,7 @@ public sealed class RunProgressTests
         Assert.Throws<ArgumentException>(() => progress.TryCommitItem(
             new RunItemSnapshot { AppId = "a", BytesTransferred = 3 }, () => commits++));
         Assert.Equal(before, progress.Snapshot);
-        progress.MarkCancelling();
+        progress.MarkCanceling();
         Assert.False(progress.TryCommitItem(
             new RunItemSnapshot { AppId = "a", Result = "success", BytesTransferred = 10 }, () => commits++));
         Assert.Equal(0, commits);
@@ -123,7 +123,7 @@ public sealed class RunProgressTests
         var terminal = Task.Run(() =>
         {
             terminalStarted.SetResult();
-            var chosen = progress.TryChooseTerminal("cancelled");
+            var chosen = progress.TryChooseTerminal("canceled");
             return (chosen, snapshot: progress.Snapshot);
         });
         try
@@ -149,7 +149,7 @@ public sealed class RunProgressTests
     {
         var progress = Create();
         var allowed = progress.Terminal == null;
-        progress.TryChooseTerminal("cancelled");
+        progress.TryChooseTerminal("canceled");
         var commits = 0;
         if (allowed) { commits++; }
         Assert.False(progress.UpdateItem(new RunItemSnapshot { AppId = "a", Result = "success" }));
@@ -166,8 +166,8 @@ public sealed class RunProgressTests
         Assert.True(progress.UpdateItem(new RunItemSnapshot { AppId = "a", BytesTransferred = 12 }));
         Assert.True(progress.TryChooseTerminal("failed", "auth-lost"));
         var chosen = progress.Snapshot;
-        Assert.False(progress.TryChooseTerminal("cancelled", "user"));
-        progress.MarkCancelling();
+        Assert.False(progress.TryChooseTerminal("canceled", "user"));
+        progress.MarkCanceling();
         Assert.False(progress.UpdateItem(new RunItemSnapshot { AppId = "a", Result = "success", BytesTransferred = 99 }));
         Assert.Equal(chosen, progress.Snapshot);
         await progress.CompleteAsync(15, new Dictionary<string, long> { ["a"] = 15 });
@@ -243,7 +243,7 @@ public sealed class RunProgressTests
     }
 
     [Fact]
-    public async Task SubscriberTimeout_DetachesWithoutBlockingRunDrain()
+    public async Task SubscriberTimeout_DoesNotBlockRunDrain()
     {
         var forever = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var calls = 0;
@@ -251,8 +251,33 @@ public sealed class RunProgressTests
             (_, _) => { Interlocked.Increment(ref calls); return forever.Task; }, sendTimeout: TimeSpan.Zero);
         progress.UpdateItem(new RunItemSnapshot { AppId = "a", Result = "success" });
         await progress.CompleteAsync().WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.Equal(1, calls);
+        Assert.True(calls >= 1);
         Assert.Equal("completed", progress.GetPage().Operation.State);
+        forever.SetResult();
+    }
+
+    [Fact]
+    public async Task SubscriberTimeout_LaterSnapshotsAreStillPublished()
+    {
+        var forever = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstCall = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        var progress = new RunProgress("run", "boot", new RunOptions { AppIds = ["a"], MaxConcurrency = 1 },
+            (snapshot, _) =>
+            {
+                if (Interlocked.Increment(ref calls) == 1)
+                {
+                    firstCall.SetResult();
+                    return forever.Task;
+                }
+                if (snapshot.State == "completed") { completed.TrySetResult(); }
+                return Task.CompletedTask;
+            }, sendTimeout: TimeSpan.Zero);
+        progress.UpdateItem(new RunItemSnapshot { AppId = "a", Result = "success" });
+        await firstCall.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await progress.CompleteAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
         forever.SetResult();
     }
 
@@ -278,7 +303,7 @@ public sealed class RunProgressTests
         var contenders = Enumerable.Range(0, 16).Select(async index =>
         {
             await release.Task;
-            return (won: progress.TryChooseTerminal(index % 2 == 0 ? "failed" : "cancelled", $"reason{index}"), index);
+            return (won: progress.TryChooseTerminal(index % 2 == 0 ? "failed" : "canceled", $"reason{index}"), index);
         }).ToArray();
         release.SetResult();
         var results = await Task.WhenAll(contenders);
@@ -286,7 +311,7 @@ public sealed class RunProgressTests
         await progress.CompleteAsync();
         Assert.Equal($"reason{winner.index}", progress.Snapshot.Reason);
         var snapshot = progress.Snapshot;
-        progress.MarkCancelling();
+        progress.MarkCanceling();
         Assert.Equal(snapshot, progress.Snapshot);
     }
 }

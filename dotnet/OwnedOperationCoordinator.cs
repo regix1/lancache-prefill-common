@@ -98,20 +98,6 @@ public sealed class OwnedOperationCoordinator : IAsyncDisposable
             : completion.WaitAsync(cancellationToken);
     }
 
-    public Task<OwnedOperationResult> CancelAndWaitAsync(CancellationToken cancellationToken = default)
-    {
-        OperationRegistration? registration;
-        lock (_sync)
-        {
-            registration = SingleOperation();
-        }
-
-        registration?.RequestCancellation();
-        return registration == null
-            ? Task.FromResult(OwnedOperationResult.Idle)
-            : registration.Completion.Task.WaitAsync(cancellationToken);
-    }
-
     public Task<OwnedOperationAdmission> StartAsync(string operationId, string fingerprint,
         RunProgress progress, Func<CancellationToken, Task> operation,
         CancellationToken lifetimeToken = default)
@@ -195,20 +181,11 @@ public sealed class OwnedOperationCoordinator : IAsyncDisposable
                 throw new InvalidOperationException("instance-changed");
             }
             if (!_active.ContainsKey(operationId)) { return registration.Progress.Snapshot; }
-            registration.Progress.TryChooseTerminal("cancelled");
-            registration.Progress.MarkCancelling();
+            registration.Progress.TryChooseTerminal("canceled");
+            registration.Progress.MarkCanceling();
         }
         registration.RequestCancellation();
         return registration.Progress.Snapshot;
-    }
-
-    public Task<OwnedOperationResult> WaitAsync(string operationId, CancellationToken cancellationToken = default)
-    {
-        lock (_sync)
-        {
-            var run = Lookup(operationId) ?? throw new KeyNotFoundException("operation-not-found");
-            return run.Completion.Task.WaitAsync(cancellationToken);
-        }
     }
 
     public Task<OwnedOperationResult[]> CancelAllAndWaitAsync(CancellationToken cancellationToken = default)
@@ -217,8 +194,8 @@ public sealed class OwnedOperationCoordinator : IAsyncDisposable
         lock (_sync) { runs = _active.Values.ToArray(); }
         foreach (var run in runs)
         {
-            run.Progress?.TryChooseTerminal("cancelled");
-            run.Progress?.MarkCancelling();
+            run.Progress?.TryChooseTerminal("canceled");
+            run.Progress?.MarkCanceling();
             run.RequestCancellation();
         }
         return Task.WhenAll(runs.Select(run => run.Completion.Task)).WaitAsync(cancellationToken);
@@ -270,12 +247,12 @@ public sealed class OwnedOperationCoordinator : IAsyncDisposable
         {
             await operation(registration.Cancellation.Token).ConfigureAwait(false);
             result = registration.Cancellation.IsCancellationRequested
-                ? new OwnedOperationResult(OwnedOperationStatus.Cancelled)
+                ? new OwnedOperationResult(OwnedOperationStatus.Canceled)
                 : new OwnedOperationResult(OwnedOperationStatus.Completed);
         }
         catch (OperationCanceledException) when (registration.Cancellation.IsCancellationRequested)
         {
-            result = new OwnedOperationResult(OwnedOperationStatus.Cancelled);
+            result = new OwnedOperationResult(OwnedOperationStatus.Canceled);
         }
         catch (Exception exception)
         {
@@ -290,12 +267,12 @@ public sealed class OwnedOperationCoordinator : IAsyncDisposable
             if (result.Status != OwnedOperationStatus.Completed)
             {
                 registration.Progress.TryChooseTerminal(
-                    result.Status == OwnedOperationStatus.Cancelled ? "cancelled" : "failed");
+                    result.Status == OwnedOperationStatus.Canceled ? "canceled" : "failed");
             }
             await registration.Progress.CompleteAsync().ConfigureAwait(false);
             result = new OwnedOperationResult(registration.Progress.Snapshot.State switch
             {
-                "cancelled" => OwnedOperationStatus.Cancelled,
+                "canceled" => OwnedOperationStatus.Canceled,
                 "failed" => OwnedOperationStatus.Failed,
                 _ => OwnedOperationStatus.Completed
             }, result.Exception);

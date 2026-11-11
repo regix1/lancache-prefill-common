@@ -39,8 +39,8 @@ selection remains empty.
 
 Progress and terminal messages include `operationId`, `daemonInstanceId`, and a
 strictly increasing per-run `sequence`. Terminal states are `completed`,
-`failed`, and `cancelled`. Overlap is `skippedOverlap`, never cached.
-`cancel-prefill` targets one operation; `cancelling` is an acknowledgement, not
+`failed`, and `canceled`. Overlap is `skippedOverlap`, never cached.
+`cancel-prefill` targets one operation; `canceling` is an acknowledgment, not
 the terminal result. `get-operation` provides bounded recovery pages. Terminal
 runs are retained for 24 hours, up to 256 operations and 10,000 item snapshots.
 

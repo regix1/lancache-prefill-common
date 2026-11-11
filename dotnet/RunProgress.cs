@@ -100,7 +100,7 @@ public sealed class RunProgress
         ArgumentNullException.ThrowIfNull(item);
         lock (_sync)
         {
-            if (_terminal != null || (commit != null && _snapshot.State == "cancelling")) { return false; }
+            if (_terminal != null || (commit != null && _snapshot.State == "canceling")) { return false; }
             if (!_items.TryGetValue(item.AppId, out var previous))
             {
                 throw new ArgumentException("The item is not in the resolved selection.", nameof(item));
@@ -127,7 +127,7 @@ public sealed class RunProgress
 
     public bool TryChooseTerminal(string state, string? reason = null)
     {
-        if (state is not ("completed" or "failed" or "cancelled"))
+        if (state is not ("completed" or "failed" or "canceled"))
         {
             throw new ArgumentException("Invalid terminal state.", nameof(state));
         }
@@ -140,13 +140,13 @@ public sealed class RunProgress
         }
     }
 
-    public void MarkCancelling()
+    public void MarkCanceling()
     {
         lock (_sync)
         {
-            if (_completed || _snapshot.State == "cancelling"
-                || (_terminal != null && _terminal.State != "cancelled")) { return; }
-            _snapshot = _snapshot with { State = "cancelling" };
+            if (_completed || _snapshot.State == "canceling"
+                || (_terminal != null && _terminal.State != "canceled")) { return; }
+            _snapshot = _snapshot with { State = "canceling" };
             Advance();
         }
     }
@@ -186,8 +186,8 @@ public sealed class RunProgress
                 {
                     _items[id] = item with
                     {
-                        State = _terminal.State == "cancelled" ? "cancelled" : "skipped",
-                        Result = _terminal.State == "cancelled" ? "cancelled" : "skipped",
+                        State = _terminal.State == "canceled" ? "canceled" : "skipped",
+                        Result = _terminal.State == "canceled" ? "canceled" : "skipped",
                         Reason = _terminal.Reason ?? "notAttempted",
                         Sequence = _snapshot.Sequence + 1
                     };
@@ -232,7 +232,7 @@ public sealed class RunProgress
             CompletedApps = _items.Values.Count(item => item.Result == "success"),
             CachedApps = _items.Values.Count(item => item.Result == "already_cached"),
             FailedApps = _items.Values.Count(item => item.Result == "failed"),
-            CancelledApps = _items.Values.Count(item => item.Result == "cancelled"),
+            CanceledApps = _items.Values.Count(item => item.Result == "canceled"),
             SkippedApps = _items.Values.Count(item => item.Result == "skipped"),
             BytesTransferred = Math.Max(finalBytesTransferred ?? 0, _items.Values.Sum(item => item.BytesTransferred))
         };
@@ -242,7 +242,7 @@ public sealed class RunProgress
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "A subscriber failure detaches that subscriber; retained snapshots remain authoritative.")]
+        Justification = "A subscriber failure drops that one snapshot; retained snapshots remain authoritative.")]
     [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
         Justification = "The cancellation continuation disposes its source after subscriber callbacks have finished.")]
     private async Task SendAsync()
@@ -277,8 +277,8 @@ public sealed class RunProgress
             }
             catch (Exception)
             {
-                // Recovery reads retain transitions even when the transport no longer accepts them.
-                lock (_sync) { _publish = null; _pending = null; }
+                // A failed or slow send loses only this snapshot: the loop sends the newest pending one, so a run's
+                // later transitions, its end included, still reach the subscriber. Recovery reads retain every transition.
             }
             finally
             {

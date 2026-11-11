@@ -258,7 +258,7 @@ public sealed class DaemonCommandDispatcherTests
     private static TaskCompletionSource NewCompletionSource()
         => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private static async Task WaitUntilAsync(Func<bool> condition)
+    internal static async Task WaitUntilAsync(Func<bool> condition)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         while (!condition())

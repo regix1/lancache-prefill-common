@@ -23,7 +23,7 @@ namespace LancachePrefill.Common
         public static string ForestGreen(object inputObj) => $"[rgb(121,158,105)]{inputObj}[/]";
 
         public static string Green(object inputObj) => $"[green]{inputObj}[/]";
-        public static string Grey(object inputObj) => $"[grey]{inputObj}[/]";
+        public static string Gray(object inputObj) => $"[grey]{inputObj}[/]";
 
         public static string Magenta(object inputObj) => $"[rgb(200,85,217)]{inputObj}[/]";
         public static string MediumPurple(object inputObj) => $"[{SpectreColors.MediumPurple1.ToMarkup()}]{inputObj}[/]";

@@ -48,10 +48,10 @@ public sealed class RequestBudgetTests
         using var budget = new RequestBudget(1);
         var held = await budget.AcquireAsync("held", 1);
         using var cancellation = new CancellationTokenSource();
-        var cancelled = budget.AcquireAsync("a", 1, cancellation.Token);
+        var canceled = budget.AcquireAsync("a", 1, cancellation.Token);
         var sibling = budget.AcquireAsync("b", 1);
         cancellation.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => canceled);
         held.Dispose();
         using var granted = await sibling;
         var pending = budget.AcquireAsync("c", 1);
