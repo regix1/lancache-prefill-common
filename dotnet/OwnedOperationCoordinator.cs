@@ -188,6 +188,26 @@ public sealed class OwnedOperationCoordinator : IAsyncDisposable
         return registration.Progress.Snapshot;
     }
 
+    public RunSnapshot? ChangeConcurrency(string operationId, string daemonInstanceId, int maxConcurrency,
+        RequestBudget budget)
+    {
+        ArgumentNullException.ThrowIfNull(budget);
+        lock (_sync)
+        {
+            var registration = Lookup(operationId);
+            if (registration?.Progress == null) { return null; }
+            if (registration.Progress.Snapshot.DaemonInstanceId != daemonInstanceId)
+            {
+                throw new InvalidOperationException("instance-changed");
+            }
+            if (!_active.ContainsKey(operationId)) { return registration.Progress.Snapshot; }
+            // Changed under the same lock as retirement, so a retiring run never leaves a stored limit behind.
+            budget.ChangeLimit(operationId, maxConcurrency);
+            registration.Budget = budget;
+            return registration.Progress.Snapshot;
+        }
+    }
+
     public Task<OwnedOperationResult[]> CancelAllAndWaitAsync(CancellationToken cancellationToken = default)
     {
         OperationRegistration[] runs;
@@ -281,6 +301,7 @@ public sealed class OwnedOperationCoordinator : IAsyncDisposable
         lock (_sync)
         {
             _active.Remove(registration.Id);
+            registration.Budget?.EndRun(registration.Id);
             _lastResult = result;
             if (registration.Progress != null)
             {
@@ -310,6 +331,7 @@ public sealed class OwnedOperationCoordinator : IAsyncDisposable
         public string? Fingerprint { get; init; }
         public bool Exclusive { get; init; }
         public RunProgress? Progress { get; init; }
+        public RequestBudget? Budget { get; set; }
         public DateTimeOffset CompletedAt { get; set; }
         public CancellationTokenSource Cancellation { get; }
         public TaskCompletionSource<OwnedOperationResult> Completion { get; }

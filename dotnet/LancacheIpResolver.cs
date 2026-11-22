@@ -17,6 +17,50 @@
         // Well beyond any resolver that is going to answer at all, so this can only fire on one that has gone dark.
         private static readonly TimeSpan _dnsTimeout = TimeSpan.FromSeconds(90);
 
+        /// <summary>
+        /// User-Agent prefix of the one request a run sends at its start; the run's operation id follows it.
+        /// Must stay in sync with PREFILL_RUN_USER_AGENT_PREFIX in the manager's rust-processor/src/service_utils.rs.
+        /// </summary>
+        public const string RunProbeUserAgentPrefix = "lancache-prefill-run/";
+
+        /// <summary>
+        /// Builds the request that tells the manager which client address the LANCache logs for this run.
+        /// The heartbeat path is answered by the cache itself, so the request never causes an upstream fetch.
+        /// The operation id rides in the User-Agent because every cache log format records it.
+        /// </summary>
+        public static HttpRequestMessage BuildRunProbeRequest(string lancacheAddress, string cdnHost, string operationId)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, new Uri($"http://{lancacheAddress}/lancache-heartbeat"));
+            request.Headers.Host = cdnHost;
+            request.Headers.TryAddWithoutValidation("User-Agent", RunProbeUserAgentPrefix + operationId);
+            return request;
+        }
+
+        /// <summary>
+        /// Sends the run's tagged heartbeat to the LANCache this run downloads from.  The manager records the client
+        /// address the cache logs for this request as the run's prefill address.
+        ///
+        /// The address is resolved outside the catch, so a cache that cannot be found fails the run exactly as its
+        /// first download would.  A failed send only loses the address measurement, so it is logged and the run goes on.
+        /// </summary>
+        public static async Task SendRunProbeAsync(IAnsiConsole ansiConsole, string cdnHost, string operationId,
+            System.Threading.CancellationToken cancellationToken)
+        {
+            var lancacheAddress = await ResolveLancacheIpAsync(ansiConsole, cdnHost).ConfigureAwait(false);
+            try
+            {
+                using var request = BuildRunProbeRequest(lancacheAddress, cdnHost, operationId);
+                using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // The probe is best effort; the run must go on whatever the send throws.
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                ansiConsole.LogMarkupLine(LightYellow(
+                    $"Could not send the start request for run {operationId.EscapeMarkup()}; its traffic will not be told apart from other traffic. {ex.Message.EscapeMarkup()}"));
+            }
+#pragma warning restore CA1031
+        }
+
 #pragma warning disable CA1054 // Hostnames and IP literals are accepted before a request URI is constructed.
         public static async Task<string> ResolveLancacheIpAsync(IAnsiConsole ansiConsole, string cdnUrl)
 #pragma warning restore CA1054

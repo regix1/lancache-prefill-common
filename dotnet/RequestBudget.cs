@@ -10,6 +10,7 @@ public sealed class RequestBudget : IDisposable
 {
     private readonly object _sync = new();
     private readonly Dictionary<string, RequestQueue> _runs = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _limits = new(StringComparer.Ordinal);
     private readonly LinkedList<RequestQueue> _turns = new();
     private int _active;
     private bool _disposed;
@@ -37,10 +38,15 @@ public sealed class RequestBudget : IDisposable
             var limit = Math.Min(maxConcurrency, MaxConcurrentRequests);
             if (!_runs.TryGetValue(operationId, out var queue))
             {
-                queue = new RequestQueue { OperationId = operationId, Limit = limit };
+                queue = new RequestQueue
+                {
+                    OperationId = operationId,
+                    Limit = _limits.Remove(operationId, out var changed) ? changed : limit,
+                    RequestedLimit = limit
+                };
                 _runs.Add(operationId, queue);
             }
-            else if (queue.Limit != limit)
+            else if (queue.RequestedLimit != limit)
             {
                 throw new InvalidOperationException("An active run cannot change its request ceiling.");
             }
@@ -51,6 +57,45 @@ public sealed class RequestBudget : IDisposable
         }
         using var cancellation = cancellationToken.Register(() => Cancel(wait));
         return await wait.Completion.Task.ConfigureAwait(false);
+    }
+
+    public void ChangeLimit(string operationId, int maxConcurrency)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(operationId);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxConcurrency, 1);
+        lock (_sync)
+        {
+            var limit = Math.Min(maxConcurrency, MaxConcurrentRequests);
+            if (_runs.TryGetValue(operationId, out var queue))
+            {
+                queue.Limit = limit;
+            }
+            else
+            {
+                _limits[operationId] = limit;
+            }
+            // A raised limit grants waiters now; a lowered one only stops new grants, nothing in flight is cut.
+            Grant();
+        }
+    }
+
+    public void EndRun(string operationId)
+    {
+        lock (_sync)
+        {
+            _limits.Remove(operationId);
+            // A request can outlive its run; back on the start value, its release stores nothing for the ended run.
+            if (_runs.TryGetValue(operationId, out var queue)) { queue.Limit = queue.RequestedLimit; }
+        }
+    }
+
+    public int LimitFor(string operationId)
+    {
+        lock (_sync)
+        {
+            if (_runs.TryGetValue(operationId, out var queue)) { return queue.Limit; }
+            return _limits.TryGetValue(operationId, out var limit) ? limit : MaxConcurrentRequests;
+        }
     }
 
     public void Dispose()
@@ -123,7 +168,10 @@ public sealed class RequestBudget : IDisposable
     {
         if (queue.Waiters.Count != 0) { return; }
         if (queue.Turn != null) { _turns.Remove(queue.Turn); queue.Turn = null; }
-        if (queue.Active == 0) { _runs.Remove(queue.OperationId); }
+        if (queue.Active != 0) { return; }
+        _runs.Remove(queue.OperationId);
+        // A run between requests drops its queue; keep a changed limit so its next request does not restore the start value.
+        if (queue.Limit != queue.RequestedLimit) { _limits[queue.OperationId] = queue.Limit; }
     }
 
     private void Release(RequestQueue queue)

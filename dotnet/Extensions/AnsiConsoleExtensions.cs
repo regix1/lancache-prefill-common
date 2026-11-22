@@ -8,14 +8,6 @@
         /// </summary>
         public static bool WriteVerboseLogs { get; set; }
 
-        /// <summary>
-        /// Writes text formatted with ANSI escape sequences console, without a newline.
-        /// </summary>
-        public static void LogMarkup(this IAnsiConsole console, string message)
-        {
-            console.Markup($"{FormattedTime} {message}");
-        }
-
         public static void LogMarkupLine(this IAnsiConsole console, string message)
         {
             console.MarkupLine($"{FormattedTime} {message}");

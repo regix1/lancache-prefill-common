@@ -8,7 +8,8 @@ namespace LancachePrefill.Common;
 internal sealed class RequestQueue
 {
     public required string OperationId { get; init; }
-    public required int Limit { get; init; }
+    public required int Limit { get; set; }
+    public required int RequestedLimit { get; init; }
     public int Active { get; set; }
     public LinkedList<RequestWait> Waiters { get; } = new();
     public LinkedListNode<RequestQueue>? Turn { get; set; }

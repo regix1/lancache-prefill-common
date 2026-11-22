@@ -216,6 +216,40 @@ public sealed class OwnedOperationCoordinatorTests
         => new(id, "boot", new RunOptions { AppIds = ["a"], MaxConcurrency = 1 });
 
     [Fact]
+    public async Task ChangeConcurrency_ChangesAnActiveRunAndRetirementDropsTheStoredLimit()
+    {
+        await using var owner = new OwnedOperationCoordinator();
+        using var budget = new RequestBudget(16);
+        var entered = NewCompletionSource();
+        var release = NewCompletionSource();
+        await owner.StartAsync("run0", "same", Progress("run0"), async token =>
+        {
+            using var lease = await budget.AcquireAsync("run0", 8, token);
+            entered.SetResult();
+            await release.Task.WaitAsync(token);
+        });
+        await entered.Task;
+        Assert.Throws<InvalidOperationException>(() => owner.ChangeConcurrency("run0", "wrong", 2, budget));
+        Assert.Null(owner.ChangeConcurrency("missing", "boot", 2, budget));
+        Assert.Equal("run0", owner.ChangeConcurrency("run0", "boot", 2, budget)!.OperationId);
+        Assert.Equal(2, budget.LimitFor("run0"));
+        release.SetResult();
+        await owner.WaitAsync();
+        Assert.Equal(16, budget.LimitFor("run0"));
+    }
+
+    [Fact]
+    public async Task ChangeConcurrency_AfterRetirement_ReturnsTheSnapshotAndLeavesTheBudgetUntouched()
+    {
+        await using var owner = new OwnedOperationCoordinator();
+        using var budget = new RequestBudget(16);
+        await owner.StartAsync("run0", "same", Progress("run0"), _ => Task.CompletedTask);
+        await owner.WaitAsync();
+        Assert.Equal("completed", owner.ChangeConcurrency("run0", "boot", 2, budget)!.State);
+        Assert.Equal(16, budget.LimitFor("run0"));
+    }
+
+    [Fact]
     public async Task CancellationCallbacks_DoNotDelayAcknowledgmentButRemainOwnedUntilDrained()
     {
         await using var owner = new OwnedOperationCoordinator(1);

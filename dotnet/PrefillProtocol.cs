@@ -16,7 +16,8 @@ public sealed class PrefillProtocol
     public const int RetentionItems = 10000;
     public static IReadOnlyList<string> Features { get; } = Array.AsReadOnly(new[]
     {
-        "concurrentPrefill", "operationProgress", "targetedCancel", "inlineSelection", "activeOperations"
+        "concurrentPrefill", "operationProgress", "targetedCancel", "inlineSelection", "activeOperations",
+        "changeConcurrency"
     });
 
     public string DaemonInstanceId { get; } = Guid.NewGuid().ToString("D");
@@ -139,6 +140,13 @@ public sealed class PrefillProtocol
             Append(app.Revision ?? "absent");
         }
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
+    }
+
+    public static int ParseRequestLimit(string? value)
+    {
+        // ParseLimit treats a missing value as "use the default"; a change request must name its limit.
+        if (value == null) { throw new ArgumentException("maxConcurrency must be an integer from 1 through 128.", nameof(value)); }
+        return ParseLimit(value, 128, 128, "maxConcurrency");
     }
 
     private static int ParseLimit(string? value, int fallback, int maximum, string setting)

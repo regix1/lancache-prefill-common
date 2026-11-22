@@ -65,8 +65,22 @@ public sealed class PrefillProtocolTests
     {
         Assert.Equal(25, new PrefillProtocol(25, "16").MaxConcurrentRequests);
         Assert.Equal(128, new PrefillProtocol(20, "1", "128").MaxConcurrentRequests);
-        Assert.Equal(5, PrefillProtocol.Features.Count);
+        Assert.Equal(6, PrefillProtocol.Features.Count);
+        Assert.Contains("changeConcurrency", PrefillProtocol.Features);
+        Assert.DoesNotContain("addressProbe", PrefillProtocol.Features);
     }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("129")]
+    [InlineData("x")]
+    [InlineData(null)]
+    public void ParseRequestLimit_RejectsMissingOrOutOfRangeValues(string? value)
+        => Assert.Throws<ArgumentException>(() => PrefillProtocol.ParseRequestLimit(value));
+
+    [Fact]
+    public void ParseRequestLimit_ReturnsAValidValue()
+        => Assert.Equal(64, PrefillProtocol.ParseRequestLimit("64"));
 
     [Fact]
     public void EnvironmentChanges_ApplyOnlyToANewInstance()
