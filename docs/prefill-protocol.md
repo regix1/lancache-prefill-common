@@ -32,10 +32,14 @@ Status enables v2 only when it contains all of the following:
 | `activeOperations` / `recentOperations` | Bounded run summaries |
 
 Starts send `protocolVersion="2"` and the probed `daemonInstanceId`. The
-request ID is the operation ID. An accepted response includes `state="started"`,
+request ID is the operation ID. An accepted response includes `state="running"`,
 `runId`, and `daemonInstanceId`. Equal duplicate input replays the retained
 operation; changed input returns `operation-conflict`. An explicit `[]`
 selection remains empty.
+
+Start replies report `state="running"`. Each new item snapshot defaults to
+`state="queued"` and commits a finished download with `result="completed"`.
+Error progress messages report `state="failed"`.
 
 Progress and terminal messages include `operationId`, `daemonInstanceId`, and a
 strictly increasing per-run `sequence`. Terminal states are `completed`,

@@ -15,7 +15,7 @@ public sealed class RunProgressTests
         var commits = 0;
 
         Assert.False(progress.TryCommitItem(
-            new RunItemSnapshot { AppId = "a", Result = "success", BytesTransferred = 10 },
+            new RunItemSnapshot { AppId = "a", Result = "completed", BytesTransferred = 10 },
             () => commits++));
 
         Assert.Equal(0, commits);
@@ -25,7 +25,7 @@ public sealed class RunProgressTests
         Assert.Equal(2, progress.Snapshot.Sequence);
         Assert.Equal(0, progress.Snapshot.CompletedApps);
         Assert.Equal(3, progress.Snapshot.BytesTransferred);
-        Assert.NotEqual("success", progress.GetPage().Items[0].Result);
+        Assert.NotEqual("completed", progress.GetPage().Items[0].Result);
     }
 
     [Theory]
@@ -37,7 +37,7 @@ public sealed class RunProgressTests
         var progress = Create();
         progress.UpdateItem(new RunItemSnapshot { AppId = "a", BytesTransferred = 3 });
         var commits = 0;
-        var item = new RunItemSnapshot { AppId = "a", Result = "success", BytesTransferred = 10 };
+        var item = new RunItemSnapshot { AppId = "a", Result = "completed", BytesTransferred = 10 };
 
         Assert.True(progress.TryCommitItem(item, () =>
         {
@@ -57,7 +57,7 @@ public sealed class RunProgressTests
         Assert.Equal(3, progress.Snapshot.Sequence);
         Assert.Equal(1, progress.Snapshot.CompletedApps);
         Assert.Equal(10, progress.Snapshot.BytesTransferred);
-        Assert.Equal("success", progress.GetPage().Items[0].Result);
+        Assert.Equal("completed", progress.GetPage().Items[0].Result);
         Assert.Equal(2, progress.GetPage().Items[0].Sequence);
         Assert.Equal(state, progress.Snapshot.State);
     }
@@ -71,7 +71,7 @@ public sealed class RunProgressTests
         var failure = new IOException("Atomic replacement failed.");
 
         var thrown = Assert.Throws<IOException>(() => progress.TryCommitItem(
-            new RunItemSnapshot { AppId = "a", Result = "success", BytesTransferred = 10 },
+            new RunItemSnapshot { AppId = "a", Result = "completed", BytesTransferred = 10 },
             () => throw failure));
 
         Assert.Same(failure, thrown);
@@ -94,15 +94,15 @@ public sealed class RunProgressTests
         var before = progress.Snapshot;
         var commits = 0;
         Assert.Throws<ArgumentException>(() => progress.TryCommitItem(
-            new RunItemSnapshot { AppId = "missing", Result = "success" }, () => commits++));
+            new RunItemSnapshot { AppId = "missing", Result = "completed" }, () => commits++));
         Assert.Throws<ArgumentException>(() => progress.TryCommitItem(
-            new RunItemSnapshot { AppId = "a", Result = "success", BytesTransferred = 2 }, () => commits++));
+            new RunItemSnapshot { AppId = "a", Result = "completed", BytesTransferred = 2 }, () => commits++));
         Assert.Throws<ArgumentException>(() => progress.TryCommitItem(
             new RunItemSnapshot { AppId = "a", BytesTransferred = 3 }, () => commits++));
         Assert.Equal(before, progress.Snapshot);
         progress.MarkCanceling();
         Assert.False(progress.TryCommitItem(
-            new RunItemSnapshot { AppId = "a", Result = "success", BytesTransferred = 10 }, () => commits++));
+            new RunItemSnapshot { AppId = "a", Result = "completed", BytesTransferred = 10 }, () => commits++));
         Assert.Equal(0, commits);
     }
 
@@ -114,7 +114,7 @@ public sealed class RunProgressTests
         var terminalStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var release = new ManualResetEventSlim();
         var commit = Task.Run(() => progress.TryCommitItem(
-            new RunItemSnapshot { AppId = "a", Result = "success", BytesTransferred = 10 }, () =>
+            new RunItemSnapshot { AppId = "a", Result = "completed", BytesTransferred = 10 }, () =>
             {
                 entered.SetResult();
                 release.Wait();
@@ -141,7 +141,7 @@ public sealed class RunProgressTests
         Assert.Equal(10, result.snapshot.BytesTransferred);
         await progress.CompleteAsync();
         Assert.Equal(2, progress.Snapshot.Sequence);
-        Assert.Equal("success", progress.GetPage().Items[0].Result);
+        Assert.Equal("completed", progress.GetPage().Items[0].Result);
     }
 
     [Fact]
@@ -152,10 +152,10 @@ public sealed class RunProgressTests
         progress.TryChooseTerminal("canceled");
         var commits = 0;
         if (allowed) { commits++; }
-        Assert.False(progress.UpdateItem(new RunItemSnapshot { AppId = "a", Result = "success" }));
+        Assert.False(progress.UpdateItem(new RunItemSnapshot { AppId = "a", Result = "completed" }));
         Assert.Equal(1, commits);
         Assert.False(progress.TryCommitItem(
-            new RunItemSnapshot { AppId = "b", Result = "success" }, () => commits++));
+            new RunItemSnapshot { AppId = "b", Result = "completed" }, () => commits++));
         Assert.Equal(1, commits);
     }
 
@@ -168,7 +168,7 @@ public sealed class RunProgressTests
         var chosen = progress.Snapshot;
         Assert.False(progress.TryChooseTerminal("canceled", "user"));
         progress.MarkCanceling();
-        Assert.False(progress.UpdateItem(new RunItemSnapshot { AppId = "a", Result = "success", BytesTransferred = 99 }));
+        Assert.False(progress.UpdateItem(new RunItemSnapshot { AppId = "a", Result = "completed", BytesTransferred = 99 }));
         Assert.Equal(chosen, progress.Snapshot);
         await progress.CompleteAsync(15, new Dictionary<string, long> { ["a"] = 15 });
         Assert.Equal("failed", progress.Snapshot.State);
@@ -223,7 +223,7 @@ public sealed class RunProgressTests
         {
             progress.UpdateItem(new RunItemSnapshot { AppId = "a", BytesTransferred = count });
         }
-        progress.UpdateItem(new RunItemSnapshot { AppId = "a", BytesTransferred = 1000, Result = "success" });
+        progress.UpdateItem(new RunItemSnapshot { AppId = "a", BytesTransferred = 1000, Result = "completed" });
         progress.UpdateItem(new RunItemSnapshot { AppId = "b", Result = "already_cached" });
         var completion = progress.CompleteAsync();
         Assert.False(completion.IsCompleted);
@@ -234,7 +234,7 @@ public sealed class RunProgressTests
         Assert.Equal("completed", sent[1].State);
         var first = progress.GetPage(0, 1);
         var second = progress.GetPage(first.NextOffset!.Value, 1);
-        Assert.Equal("success", Assert.Single(first.Items).Result);
+        Assert.Equal("completed", Assert.Single(first.Items).Result);
         Assert.Equal("already_cached", Assert.Single(second.Items).Result);
         Assert.Null(second.NextOffset);
         Assert.Equal(first.Operation, second.Operation);
@@ -249,7 +249,7 @@ public sealed class RunProgressTests
         var calls = 0;
         var progress = new RunProgress("run", "boot", new RunOptions { AppIds = ["a"], MaxConcurrency = 1 },
             (_, _) => { Interlocked.Increment(ref calls); return forever.Task; }, sendTimeout: TimeSpan.Zero);
-        progress.UpdateItem(new RunItemSnapshot { AppId = "a", Result = "success" });
+        progress.UpdateItem(new RunItemSnapshot { AppId = "a", Result = "completed" });
         await progress.CompleteAsync().WaitAsync(TimeSpan.FromSeconds(5));
         Assert.True(calls >= 1);
         Assert.Equal("completed", progress.GetPage().Operation.State);
@@ -274,7 +274,7 @@ public sealed class RunProgressTests
                 if (snapshot.State == "completed") { completed.TrySetResult(); }
                 return Task.CompletedTask;
             }, sendTimeout: TimeSpan.Zero);
-        progress.UpdateItem(new RunItemSnapshot { AppId = "a", Result = "success" });
+        progress.UpdateItem(new RunItemSnapshot { AppId = "a", Result = "completed" });
         await firstCall.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await progress.CompleteAsync().WaitAsync(TimeSpan.FromSeconds(5));
         await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -313,5 +313,44 @@ public sealed class RunProgressTests
         var snapshot = progress.Snapshot;
         progress.MarkCanceling();
         Assert.Equal(snapshot, progress.Snapshot);
+    }
+
+    [Fact]
+    public void NewItems_DefaultToQueuedState()
+    {
+        var progress = Create();
+
+        Assert.All(progress.GetPage().Items, item => Assert.Equal("queued", item.State));
+    }
+
+    [Fact]
+    public void TryCommitItem_CompletedResult_PagesAndCountsAsCompleted()
+    {
+        var progress = Create();
+        var commits = 0;
+
+        Assert.True(progress.TryCommitItem(
+            new RunItemSnapshot { AppId = "a", Result = "completed", BytesTransferred = 10 },
+            () => commits++));
+
+        Assert.Equal(1, commits);
+        Assert.Equal("completed", progress.Snapshot.CurrentItem?.Result);
+        Assert.Equal("completed", progress.GetPage().Items[0].Result);
+        Assert.Equal(1, progress.Snapshot.CompletedApps);
+    }
+
+    [Fact]
+    public void TryCommitItem_RejectsRetiredResultWord()
+    {
+        var progress = Create();
+        var commits = 0;
+
+        Assert.Throws<ArgumentException>(() => progress.TryCommitItem(
+            new RunItemSnapshot { AppId = "a", Result = "success", BytesTransferred = 10 },
+            () => commits++));
+
+        Assert.Equal(0, commits);
+        Assert.Equal(0, progress.Snapshot.CompletedApps);
+        Assert.Null(progress.GetPage().Items[0].Result);
     }
 }

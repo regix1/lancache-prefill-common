@@ -8,7 +8,7 @@ public sealed record RunItemSnapshot
 {
     public required string AppId { get; init; }
     public string? Name { get; init; }
-    public string State { get; init; } = "pending";
+    public string State { get; init; } = "queued";
     public string? Result { get; init; }
     public string? Reason { get; init; }
     public long Sequence { get; init; }

@@ -88,7 +88,7 @@ public sealed class RunProgress
     {
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(commit);
-        if (item.Result is not ("success" or "already_cached"))
+        if (item.Result is not ("completed" or "already_cached"))
         {
             throw new ArgumentException("An item commit requires a successful result.", nameof(item));
         }
@@ -229,7 +229,7 @@ public sealed class RunProgress
         {
             Sequence = _snapshot.Sequence + 1,
             UpdatedAt = _utcNow(),
-            CompletedApps = _items.Values.Count(item => item.Result == "success"),
+            CompletedApps = _items.Values.Count(item => item.Result == "completed"),
             CachedApps = _items.Values.Count(item => item.Result == "already_cached"),
             FailedApps = _items.Values.Count(item => item.Result == "failed"),
             CanceledApps = _items.Values.Count(item => item.Result == "canceled"),
