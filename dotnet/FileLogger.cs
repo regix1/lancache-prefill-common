@@ -39,29 +39,36 @@ namespace LancachePrefill.Common
                     return;
                 }
 
-                // Clearing the cache deletes the log's folder while the daemon keeps running.
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                File.AppendAllText(path, line);
+                try
+                {
+                    // Clearing the cache deletes the log's folder while the daemon keeps running.
+                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                    File.AppendAllText(path, line);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // On a full or read-only disk the line is lost, and the work that logged it goes on.
+                }
             }
         }
 
         public static void LogException(Exception e)
         {
             ArgumentNullException.ThrowIfNull(e);
-            Log(e.ToString());
+            Log(e.ToString().EscapeMarkup());
         }
 
         public static void LogException(string message, Exception e)
         {
             ArgumentNullException.ThrowIfNull(e);
             Log(message);
-            Log(e.ToString());
+            Log(e.ToString().EscapeMarkup());
         }
 
         public static void LogExceptionNoStackTrace(string message, Exception e)
         {
             ArgumentNullException.ThrowIfNull(e);
-            Log($"{message} : {e.GetType()} - {e.Message}");
+            Log($"{message} : {e.GetType()} - {e.Message.EscapeMarkup()}");
         }
     }
 }
